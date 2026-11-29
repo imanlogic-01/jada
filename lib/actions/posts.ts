@@ -1,6 +1,6 @@
 'use server'
 import { revalidatePath } from 'next/cache'
-import { adminClient } from '@/lib/supabase/admin'
+import { isUniqueViolation, requireDb } from '@/lib/db'
 import { postSchema } from '@/lib/content/posts'
 import { sanitizePostHtml } from '@/lib/content/sanitize'
 import { fieldErrors, type ActionResult } from '@/lib/content/errors'
@@ -18,7 +18,7 @@ export async function savePost(id: string | null, input: unknown): Promise<Actio
     const parsed = postSchema.safeParse(input)
     if (!parsed.success) return { ok: false, message: 'Some fields need attention.', errors: fieldErrors(parsed.error) }
     const post = parsed.data
-    const supabase = adminClient()
+    const sql = requireDb()
 
     const row = {
       slug: post.slug,
@@ -35,17 +35,20 @@ export async function savePost(id: string | null, input: unknown): Promise<Actio
 
     let previousSlug: string | null = null
     if (id) {
-      const { data: existing, error } = await supabase.from('jada_posts').select('slug').eq('id', id).maybeSingle()
-      if (error) throw error
+      const [existing] = await sql<{ slug: string }[]>`select slug from jada_posts where id = ${id}`
       if (!existing) return { ok: false, message: 'This post no longer exists. It may have been deleted.' }
       previousSlug = existing.slug
     }
 
-    const { data, error } = id
-      ? await supabase.from('jada_posts').update(row).eq('id', id).select('id, slug, updated_at').single()
-      : await supabase.from('jada_posts').insert(row).select('id, slug, updated_at').single()
-    if (error?.code === '23505') return { ok: false, message: 'Some fields need attention.', errors: { slug: 'Another post already uses this web address' } }
-    if (error) throw error
+    let data: { id: string; slug: string; updated_at: string }
+    try {
+      ;[data] = id
+        ? await sql<(typeof data)[]>`update jada_posts set ${sql(row)} where id = ${id} returning id, slug, updated_at`
+        : await sql<(typeof data)[]>`insert into jada_posts ${sql(row)} returning id, slug, updated_at`
+    } catch (error) {
+      if (isUniqueViolation(error)) return { ok: false, message: 'Some fields need attention.', errors: { slug: 'Another post already uses this web address' } }
+      throw error
+    }
 
     revalidateJournal(data.slug, previousSlug)
     revalidatePath('/admin/journal')
@@ -55,9 +58,8 @@ export async function savePost(id: string | null, input: unknown): Promise<Actio
 
 export async function deletePost(id: string): Promise<ActionResult> {
   return guarded(async () => {
-    const { data, error } = await adminClient().from('jada_posts').delete().eq('id', id).select('slug').maybeSingle()
-    if (error) throw error
-    revalidateJournal(data?.slug)
+    const [deleted] = await requireDb()<{ slug: string }[]>`delete from jada_posts where id = ${id} returning slug`
+    revalidateJournal(deleted?.slug)
     revalidatePath('/admin/journal')
     return { ok: true }
   })
