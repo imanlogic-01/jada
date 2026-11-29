@@ -1,7 +1,7 @@
 export const IMAGE_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/avif': 'avif' } as const
 export const VIDEO_TYPES = { 'video/mp4': 'mp4', 'video/webm': 'webm' } as const
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024
-// Supabase's free plan caps a single upload at 50 MB.
+// Keeps uploads quick on a phone connection; longer films belong on YouTube.
 export const MAX_VIDEO_BYTES = 50 * 1024 * 1024
 
 export const isImageType = (type: string): type is keyof typeof IMAGE_TYPES => type in IMAGE_TYPES

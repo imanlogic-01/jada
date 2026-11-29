@@ -1,6 +1,6 @@
 'use server'
 import { revalidatePath } from 'next/cache'
-import { adminClient } from '@/lib/supabase/admin'
+import { requireDb } from '@/lib/db'
 import { isSectionKey, sectionSchemas } from '@/lib/content/sections'
 import { fieldErrors, type ActionResult } from '@/lib/content/errors'
 import { guarded } from './guard'
@@ -11,11 +11,14 @@ export async function saveSection(key: string, content: unknown): Promise<Action
     const parsed = sectionSchemas[key].safeParse(content)
     if (!parsed.success) return { ok: false, message: 'Some fields need attention.', errors: fieldErrors(parsed.error) }
 
-    const { data, error } = await adminClient().from('jada_sections').upsert({ key, content: parsed.data }).select('updated_at').single()
-    if (error) throw error
+    const sql = requireDb()
+    const [row] = await sql<{ updated_at: string }[]>`
+      insert into jada_sections (key, content) values (${key}, ${sql.json(parsed.data)})
+      on conflict (key) do update set content = excluded.content
+      returning updated_at`
 
     // Menu, footer and socials appear on every public page, so refresh them all.
     revalidatePath('/', 'layout')
-    return { ok: true, data: { updatedAt: data.updated_at } }
+    return { ok: true, data: { updatedAt: row.updated_at } }
   })
 }

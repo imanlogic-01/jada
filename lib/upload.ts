@@ -5,7 +5,7 @@ import { checkFile, type UploadFolder } from '@/lib/content/media'
 export type UploadResult = { url: string } | { error: string }
 
 /**
- * Uploads a file straight to Supabase Storage through a signed URL issued by the server
+ * Uploads a file straight to storage (Cloudflare R2) through a signed URL issued by the server
  * after the admin check. Uses XHR (not fetch) so large videos can report progress.
  */
 export async function uploadFile(file: File, folder: UploadFolder, accept: 'image' | 'video' | 'any', onProgress?: (fraction: number) => void): Promise<UploadResult> {
@@ -20,21 +20,15 @@ export async function uploadFile(file: File, folder: UploadFolder, accept: 'imag
   if (!ticket.ok || !ticket.data) return { error: ticket.ok ? 'Upload failed. Please try again.' : ticket.message }
   const { uploadUrl, publicUrl } = ticket.data
 
-  const body = new FormData()
-  body.append('cacheControl', '31536000')
-  body.append('', file)
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? ''
-
   return new Promise<UploadResult>((resolve) => {
     const xhr = new XMLHttpRequest()
     xhr.open('PUT', uploadUrl)
-    xhr.setRequestHeader('apikey', key)
-    xhr.setRequestHeader('authorization', `Bearer ${key}`)
-    xhr.setRequestHeader('x-upsert', 'false')
+    // Must match the type the URL was signed for. The browser sets Content-Length itself.
+    xhr.setRequestHeader('content-type', file.type)
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total)
     xhr.onload = () => resolve(xhr.status >= 200 && xhr.status < 300 ? { url: publicUrl } : { error: 'Upload failed. Please try again.' })
     xhr.onerror = () => resolve({ error: 'Upload failed. Check your connection and try again.' })
-    xhr.send(body)
+    xhr.send(file)
   })
 }
 

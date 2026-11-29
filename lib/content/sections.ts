@@ -2,7 +2,8 @@ import { z } from 'zod'
 
 // Shared by the public site, the admin forms (client-side validation) and the server actions.
 
-export const IMAGE_SRC = /^(\/media\/[\w.-]+|https?:\/\/[^/\s]+\/storage\/v1\/object\/public\/jada-media\/\S+)$/
+/** A file shipped with the site (/media/…) or one uploaded through the editor (folder/YYYY-MM/uuid.ext). */
+export const IMAGE_SRC = /^(\/media\/[\w.-]+|https?:\/\/[^/\s]+\/(?:[\w.-]+\/)*(?:sections|journal|seo|gallery)\/\d{4}-\d{2}\/[0-9a-f-]{36}\.(?:jpg|png|webp|avif|mp4|webm))$/
 
 export function isHttpUrl(value: string) {
   try {
